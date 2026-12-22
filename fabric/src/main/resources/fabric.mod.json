@@ -6,6 +6,7 @@
   "description": "Rivers, streams and lakes that follow the terrain.",
   "authors": ["LegendarySpy"],
   "license": "MIT",
+  "icon": "assets/riversandstreams/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": ["dev.legendaryspy.riversandstreams.fabric.RiversAndStreams"],
