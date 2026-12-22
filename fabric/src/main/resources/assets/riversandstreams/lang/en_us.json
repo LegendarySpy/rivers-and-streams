@@ -1,0 +1,11 @@
+{
+  "riversandstreams.rivers": "Rivers",
+  "riversandstreams.rivers.streams": "Streams: %s%%",
+  "riversandstreams.rivers.width": "River width: %s%%",
+  "riversandstreams.rivers.max_width": "Widest river: %s blocks",
+  "riversandstreams.rivers.lakes": "Lakes: %s%%",
+  "riversandstreams.rivers.bends": "Bends: %s%%",
+  "riversandstreams.rivers.reset": "Reset",
+  "riversandstreams.rivers.loading": "Reading the land...",
+  "riversandstreams.rivers.unavailable": "No preview for this world type"
+}

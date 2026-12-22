@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "riversandstreams",
+  "version": "${version}",
+  "name": "Rivers & Streams",
+  "description": "Rivers, streams and lakes that follow the terrain.",
+  "authors": ["LegendarySpy"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.legendaryspy.riversandstreams.fabric.RiversAndStreams"],
+    "client": ["dev.legendaryspy.riversandstreams.fabric.RiversAndStreamsClient"]
+  },
+  "mixins": ["riversandstreams.mixins.json"],
+  "depends": { "fabricloader": ">=0.20.1", "fabric-api": "*", "minecraft": "~26.4" }
+}
