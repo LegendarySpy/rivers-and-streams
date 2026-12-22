@@ -41,7 +41,7 @@ val minecraftClasspath: FileCollection by extra(
 )
 
 subprojects {
-    version = "0.1.0"
+    version = providers.gradleProperty("mod_version").get()
     plugins.withType<JavaPlugin> {
         extensions.configure<JavaPluginExtension> {
             toolchain.languageVersion.set(JavaLanguageVersion.of(25))
