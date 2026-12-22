@@ -20,7 +20,9 @@ These pictures were taken with [William Wythers' Overhauled Overworld](https://m
 
 It's for Minecraft 26.4 on Fabric and needs [Fabric API](https://modrinth.com/mod/fabric-api). On a server, everyone who joins needs it too.
 
-There's no download yet, so you have to build it. You need Java 25:
+Download the jar from [Releases](https://github.com/LegendarySpy/rivers-and-streams/releases) and put it in your `mods` folder.
+
+To build it yourself, you need Java 25:
 
 ```
 ./gradlew :fabric:build
