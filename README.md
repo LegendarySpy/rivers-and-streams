@@ -14,7 +14,7 @@ Minecraft rivers never really go anywhere, so this mod adds ones that do. Stream
 
 ![Streams coming off a cliff and joining](docs/streams.jpg)
 
-![A wide river through a swamp](docs/river.jpg)
+These pictures were taken with [William Wythers' Overhauled Overworld](https://modrinth.com/mod/wwoo).
 
 ## Install
 
@@ -29,8 +29,6 @@ There's no download yet, so you have to build it. You need Java 25:
 The jar ends up in `fabric/build/libs`.
 
 You can add it to a world you already have. New rivers only show up in chunks you haven't been to yet, but the rivers already there start flowing. I'd still make a backup first.
-
-It also works with William Wythers' Overhauled Overworld, which is what the pictures here are using.
 
 ## Settings
 
