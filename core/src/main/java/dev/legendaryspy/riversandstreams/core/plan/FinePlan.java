@@ -13,6 +13,13 @@ public record FinePlan(Hydrology hydrology, Network network, ChannelBuilder.Resu
         public double total() { return flood + lakes + network + channels; }
     }
 
+    /** What this plan asks of the ground near its region's border, on both sides (see {@link Seam}). */
+    public PlanLookup seam() {
+        WaterPlan p = water();
+        long[] seam = channels.seam();
+        return (x, z) -> p.window.contains(x, z) ? seam[p.window.index(x, z)] : Seam.NONE;
+    }
+
     /** Column lookup over this plan's owned columns; everything else reads as NONE. */
     public PlanLookup lookup() {
         WaterPlan p = water();

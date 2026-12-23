@@ -152,10 +152,10 @@ final class LevelWater {
 
     private void plan(long id) {
         long t0 = System.nanoTime();
-        var columns = planner.columns(id);
+        var kept = planner.kept(id);
         double ms = (System.nanoTime() - t0) / 1e6;
         if (ms > 50) LOG.info("Rivers & Streams: planned region {},{} in {} ms ({} KB kept)",
-            RegionGrid.lx(id), RegionGrid.lz(id), Math.round(ms), columns.bytes() >> 10);
+            RegionGrid.lx(id), RegionGrid.lz(id), Math.round(ms), kept.bytes() >> 10);
     }
 
     static void closeAll() {

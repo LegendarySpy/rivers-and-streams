@@ -2,6 +2,8 @@ package dev.legendaryspy.riversandstreams.core.region;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 import dev.legendaryspy.riversandstreams.core.Params;
 import dev.legendaryspy.riversandstreams.core.Planner;
 import dev.legendaryspy.riversandstreams.core.concurrent.Memo;
@@ -9,10 +11,13 @@ import dev.legendaryspy.riversandstreams.core.grid.Window;
 import dev.legendaryspy.riversandstreams.core.hydro.Climate;
 import dev.legendaryspy.riversandstreams.core.hydro.FineInput;
 import dev.legendaryspy.riversandstreams.core.hydro.Flood;
+import dev.legendaryspy.riversandstreams.core.plan.Column;
 import dev.legendaryspy.riversandstreams.core.plan.FinePlan;
 import dev.legendaryspy.riversandstreams.core.plan.Pin;
 import dev.legendaryspy.riversandstreams.core.plan.PlanLookup;
+import dev.legendaryspy.riversandstreams.core.plan.Seam;
 import dev.legendaryspy.riversandstreams.core.plan.SparsePlan;
+import dev.legendaryspy.riversandstreams.core.plan.WaterPlan;
 import dev.legendaryspy.riversandstreams.core.terrain.ClimateGrid;
 import dev.legendaryspy.riversandstreams.core.terrain.TerrainSource;
 import dev.legendaryspy.riversandstreams.core.terrain.TerrainTile;
@@ -29,7 +34,8 @@ public final class RegionPlanner implements PlanLookup {
     private final Regions grid;
     private final CoarseField coarse;
     private final Memo<Long, RegionPlan> plans;
-    private final Memo<Long, SparsePlan> columns;
+    private final Memo<Long, Kept> kept;
+    private final Memo<Long, PlanLookup> cells;
 
     public RegionPlanner(TerrainSource src, Params p, long seed, int cachedRegions) {
         this(src, p, seed, cachedRegions, Math.max(64, cachedRegions));
@@ -46,7 +52,8 @@ public final class RegionPlanner implements PlanLookup {
         this.coarse = new CoarseField(src, p);
         this.grid = new Regions(new RegionGrid(seed, p), coarse, p);
         this.plans = new Memo<>(cachedPlans, this::compute);
-        this.columns = new Memo<>(cachedColumns, this::sparse);
+        this.kept = new Memo<>(cachedColumns, this::keep);
+        this.cells = new Memo<>(CACHED_CELLS, this::cell);
     }
 
     public Regions grid() { return grid; }
@@ -55,8 +62,36 @@ public final class RegionPlanner implements PlanLookup {
 
     public RegionPlan plan(long region) { return plans.get(region); }
 
-    /** The region's columns over its own area, planning it first if needed. */
-    public SparsePlan columns(long region) { return columns.get(region); }
+    /** What is kept of a region: its columns over its own area, and what it asks of the ground around its border. */
+    public record Kept(SparsePlan columns, SparsePlan seam) {
+        public long bytes() { return columns.bytes() + seam.bytes(); }
+    }
+
+    /** The region's own part of the plan, planning it first if needed; {@link #column} joins it with its neighbours'. */
+    public Kept kept(long region) { return kept.get(region); }
+
+    private static final int CACHED_CELLS = 4096;
+
+    /** The final columns of a coarse cell: its region's plan, joined with those of the regions that reach into it. */
+    private PlanLookup cell(long key) {
+        int cx = (int) (key >> 32), cz = (int) key, size = grid.cell();
+        long own = grid.regionOf(cx, cz);
+        Set<Long> others = new TreeSet<>();
+        for (int k = 0; k < 9; k++) others.add(grid.regionOf(cx + k % 3 - 1, cz + k / 3 - 1));
+        others.remove(own);
+        Kept mine = kept(own);
+        if (others.isEmpty()) return mine.columns;
+        long[] out = new long[size * size];
+        for (int i = 0; i < out.length; i++) out[i] = mine.columns.column(cx * size + i % size, cz * size + i / size);
+        for (int i = 0; i < out.length; i++) {
+            int kind = Column.kind(out[i]), x = cx * size + i % size, z = cz * size + i / size;
+            if (kind != WaterPlan.NONE && kind != WaterPlan.BANK) continue;
+            long theirs = Seam.NONE;
+            for (long o : others) theirs = Seam.join(theirs, kept(o).seam.column(x, z));
+            if (theirs != Seam.NONE) out[i] = Seam.column(Seam.join(mine.seam.column(x, z), theirs));
+        }
+        return (x, z) -> out[Math.floorMod(z, size) * size + Math.floorMod(x, size)];
+    }
 
     @Override
     public long column(int x, int z) {
@@ -64,7 +99,7 @@ public final class RegionPlanner implements PlanLookup {
         Recent r = recent.get();
         int slot = (cz & 1) << 1 | cx & 1;
         if (r.plan[slot] == null || r.cx[slot] != cx || r.cz[slot] != cz) {
-            r.plan[slot] = columns(grid.regionOf(cx, cz));
+            r.plan[slot] = cells.get((long) cx << 32 | cz & 0xFFFFFFFFL);
             r.cx[slot] = cx;
             r.cz[slot] = cz;
         }
@@ -74,16 +109,16 @@ public final class RegionPlanner implements PlanLookup {
     /** The plans of the coarse cells a thread asked for last. Chunks ask column by column, and the memos lock. */
     private static final class Recent {
         final int[] cx = new int[4], cz = new int[4];
-        final SparsePlan[] plan = new SparsePlan[4];
+        final PlanLookup[] plan = new PlanLookup[4];
     }
 
     private final ThreadLocal<Recent> recent = ThreadLocal.withInitial(Recent::new);
 
-    private SparsePlan sparse(long region) {
+    private Kept keep(long region) {
         RegionPlan r = plan(region);
-        int cell = p.coarseCell();
-        return SparsePlan.of(r.fine().lookup(), r.bounds()[0] * cell, r.bounds()[1] * cell, r.bounds()[2] * cell,
-            r.bounds()[3] * cell);
+        int cell = p.coarseCell(), x0 = r.bounds()[0] * cell, z0 = r.bounds()[1] * cell, x1 = r.bounds()[2] * cell, z1 = r.bounds()[3] * cell;
+        return new Kept(SparsePlan.of(r.fine().lookup(), x0, z0, x1, z1),
+            SparsePlan.of(r.fine().seam(), x0 - Seam.REACH, z0 - Seam.REACH, x1 + Seam.REACH, z1 + Seam.REACH));
     }
 
     /** Uncached planning; {@link #plan} memoizes this. */

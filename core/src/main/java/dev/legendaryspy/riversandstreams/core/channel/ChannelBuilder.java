@@ -11,6 +11,7 @@ import dev.legendaryspy.riversandstreams.core.grid.Window;
 import dev.legendaryspy.riversandstreams.core.hydro.Hydrology;
 import dev.legendaryspy.riversandstreams.core.lake.Lake;
 import dev.legendaryspy.riversandstreams.core.plan.Pin;
+import dev.legendaryspy.riversandstreams.core.plan.Seam;
 import dev.legendaryspy.riversandstreams.core.plan.WaterPlan;
 
 /**
@@ -25,7 +26,7 @@ import dev.legendaryspy.riversandstreams.core.plan.WaterPlan;
 public final class ChannelBuilder {
     public record Conflict(int reach, int sample, int terminalLevel, int ceiling, Reach.End end) {}
 
-    public record Result(WaterPlan plan, List<Reach> reaches, List<Conflict> conflicts, int lakeLowerings,
+    public record Result(WaterPlan plan, long[] seam, List<Reach> reaches, List<Conflict> conflicts, int lakeLowerings,
                          int iterations) {}
 
     private static final int INF = Short.MAX_VALUE;
@@ -42,6 +43,8 @@ public final class ChannelBuilder {
     private float[] side;
     /** How far each column is from the water's edge, from all the water near it. */
     private Field field;
+    /** What our water asks of the ground near a region border, on both sides of it; see {@link Seam}. */
+    private long[] seam;
     /** Side columns dropped from channel footprints by {@link #narrow}; only ever grows. */
     private final boolean[] narrowed;
 
@@ -82,7 +85,7 @@ public final class ChannelBuilder {
             hy.rebuildFootprints();
         }
         conflicts.removeIf(c -> c.end == Reach.End.LAKE);
-        return new Result(plan, net.reaches, List.copyOf(conflicts), lowerings, iter);
+        return new Result(plan, seam, net.reaches, List.copyOf(conflicts), lowerings, iter);
     }
 
     // ---------------------------------------------------------------- pins
@@ -122,7 +125,7 @@ public final class ChannelBuilder {
     }
 
     /**
-     * Columns our channels and bank cuts may take. Never one beside another region's column: the only water touching
+     * Columns our channels may take. Never one beside another region's column: the only water touching
      * a region border is a pin section at its pin level, which both sides know, and the neighbour planned its own
      * water against our border columns' original ground.
      */
@@ -1209,22 +1212,38 @@ public final class ChannelBuilder {
 
     private int neighbourAt(int x, int z) { return x < 0 || z < 0 || x >= width || z >= w.depth() ? -1 : z * width + x; }
 
-    /** Furthest a bank is graded back from the water, and the blocks over which grading fades in from a region border. */
+    /** Furthest a bank is graded back from the water, and the blocks over which grading fades in from ground it may not cut. */
     private static final int BANK_REACH = 26, BORDER_FADE = 8;
     /** Ground this close to the water counts as bank even uncut, so caves in it are closed. */
     private static final int BANK_FIRM = 6;
+
+    /** Ground that may be cut into a bank: any dry land of ours or, close to the border, of the next region. */
+    private boolean bankable(int i, int[] outside) {
+        return outside[i] < Seam.REACH && hy.footprint[i] < 0 && foreign[i] == INF && !hy.isExistingWater(i);
+    }
+
+    /** Steps to the nearest column whose ownership is {@code owned}. */
+    private int[] stepsTo(boolean owned) {
+        int[] v = new int[n];
+        for (int i = 0; i < n; i++) v[i] = hy.in.owned()[i] == owned ? 0 : INF;
+        sweep(v, 1);
+        return v;
+    }
 
     /**
      * Grades the banks of all our water into the land: a flat shoulder at the water, a slope that steepens and then
      * rounds off into the natural ground, wider the higher the land stands. The shape comes from the smoothed land and
      * is smoothed again, so its blocks form long level ledges; how steep it is drifts along the river. Cuts only, and
-     * never so low that neighbouring water would lose its bank (I3, I8).
+     * never so low that neighbouring water would lose its bank (I3, I8). Banks run on over a region border as if it
+     * were not there; {@link Seam} joins them with what the next region wants there.
      */
     private void bankCuts(WaterPlan plan) {
         int depth = w.depth();
         int[] source = nearestWater(plan);
-        float[] relief = relief(plan, source);
-        int[] inside = insideDistance();
+        int[] outside = stepsTo(true), border = stepsTo(false);
+        float[] relief = relief(plan, source, outside);
+        int[] inside = insideDistance(outside);
+        seam = new long[n];
         int[] support = support(plan);
         boolean[] sheet = stepSheets(plan);
         float[] land = new float[n];
@@ -1239,7 +1258,7 @@ public final class ChannelBuilder {
                 if (s < 0) continue;
                 int base = waterTop(plan, s);
                 if (s == i) { shape[i] = base; continue; }
-                if (plan.kind[i] != WaterPlan.NONE || !allowed(i)) continue;
+                if (plan.kind[i] != WaterPlan.NONE || !bankable(i, outside)) continue;
                 double wide = plan.kind[s] == WaterPlan.CHANNEL ? net.reaches.get(plan.feature[s]).line.width[plan.sample[s]] : 10;
                 double spread = 0.5 + 1.1 * ValueNoise.at(w.x0() + x, w.z0() + z, 34, 0x71D5);
                 double reach = Math.min(BANK_REACH, 4 + 0.6 * wide + spread * relief[i]) * Math.min(1, inside[i] / (double) BORDER_FADE);
@@ -1253,14 +1272,19 @@ public final class ChannelBuilder {
         smooth(shape, 1);
         for (int i = 0; i < n; i++) {
             int s = source[i];
-            if (s < 0 || plan.kind[i] != WaterPlan.NONE || !allowed(i) || hy.height[i] <= waterTop(plan, s)) continue;
+            if (s < 0 || plan.kind[i] != WaterPlan.NONE || !bankable(i, outside)) continue;
+            int floor = Math.max(support[i], protect(plan, i, sheet));
+            if (border[i] <= Seam.REACH) seam[i] = Seam.pack(hy.height[i], hy.height[i], floor);
+            if (hy.height[i] <= waterTop(plan, s)) continue;
             boolean firm = Math.hypot(i % width - s % width, i / width - s / width) <= BANK_FIRM;
             if (!graded[i] && !firm) continue;
-            int top = Math.max(Math.max(waterTop(plan, s), Math.round(shape[i])), Math.max(support[i], protect(plan, i, sheet)));
+            int top = Math.max(Math.max(waterTop(plan, s), Math.round(shape[i])), floor);
             if (!graded[i] || hy.height[i] <= top) {
                 if (!firm) continue;
                 top = hy.height[i];
             }
+            if (seam[i] != Seam.NONE) seam[i] = Seam.bank(hy.height[i], top, floor);
+            if (!hy.in.owned()[i]) continue;
             plan.kind[i] = WaterPlan.BANK;
             plan.level[i] = (short) top;
         }
@@ -1307,8 +1331,8 @@ public final class ChannelBuilder {
         return source;
     }
 
-    /** Mean height of the ground above its nearest water, over dry owned columns within 5 blocks. */
-    private float[] relief(WaterPlan plan, int[] source) {
+    /** Mean height of the ground above its nearest water, over dry columns within 5 blocks. */
+    private float[] relief(WaterPlan plan, int[] source, int[] outside) {
         int r = 5, depth = w.depth(), stride = width + 1;
         double[] sum = new double[stride * (depth + 1)];
         int[] count = new int[stride * (depth + 1)];
@@ -1316,7 +1340,7 @@ public final class ChannelBuilder {
             double row = 0;
             int rowCount = 0;
             for (int x = 0; x < width; x++, i++) {
-                if (source[i] >= 0 && source[i] != i && hy.in.owned()[i]) {
+                if (source[i] >= 0 && source[i] != i && outside[i] < Seam.REACH) {
                     row += Math.max(0, hy.height[i] - plan.level[source[i]]);
                     rowCount++;
                 }
@@ -1337,9 +1361,9 @@ public final class ChannelBuilder {
     }
 
     /** Steps to the nearest column our bank cuts may not take, up to {@link #BORDER_FADE}; lakes and channels count as inside. */
-    private int[] insideDistance() {
+    private int[] insideDistance(int[] outside) {
         int[] v = new int[n];
-        for (int i = 0; i < n; i++) v[i] = hy.footprint[i] >= 0 || allowed(i) ? BORDER_FADE : 0;
+        for (int i = 0; i < n; i++) v[i] = hy.footprint[i] >= 0 || bankable(i, outside) ? BORDER_FADE : 0;
         sweep(v, 1);
         return v;
     }
