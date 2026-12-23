@@ -106,8 +106,9 @@ public final class Carver {
 
     /**
      * Cuts the ground along the edges of the neighbours that are not carved yet, so a tree this chunk grows over the
-     * border stands on the ground that will be there and loses nothing later. Only lowers the ground, top block and all;
-     * their own carve does the rest and comes out the same either way.
+     * border stands on the ground that will be there and loses nothing later. Only lowers the ground, top block and all,
+     * and fills the caves right under a bank: a bare lid over one is lost to data packs that wear cliffs down, and the
+     * cave with it lies open. Their own carve does the rest and comes out the same either way.
      */
     public void carveEdges(int chunkX, int chunkZ, java.util.function.BiPredicate<Integer, Integer> uncarved, SealSink seals) {
         int x0 = chunkX << 4, z0 = chunkZ << 4;
@@ -130,6 +131,12 @@ public final class Carver {
                         for (int y = level + 1; y <= site.hi; y++) {
                             byte raw = world.get(x, y, z), out = base(site, y, raw);
                             if (out != raw) world.set(x, y, z, out);
+                        }
+                        for (int y = Math.max(level - BANK_FILL, site.lo); Column.kind(c) == WaterPlan.BANK && y < level; y++) {
+                            byte raw = world.get(x, y, z), out = base(site, y, raw);
+                            if (!isSealWrite(raw, out)) continue;
+                            world.set(x, y, z, out);
+                            if (seals != null) seals.seal(x, y, z);
                         }
                         world.set(x, level, z, Block.solid(site.surface));
                         if (seals != null && !Block.isSolid(at)) seals.seal(x, level, z);
