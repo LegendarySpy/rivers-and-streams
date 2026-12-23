@@ -231,15 +231,58 @@ public final class ChannelBuilder {
             for (int k = 1; k + 1 < next.size(); k++) {
                 double[] q = next.get(k);
                 int col = columnAt(q[0], q[1]), s = nextSrc.get(k);
-                if (col < 0 || hy.flood.fill[col] > hy.flood.fill[s] + 1) next.set(k, center(s));
+                if (col < 0 || hy.flood.fill[col] > floorAt(s) + 1) next.set(k, center(s));
             }
             smooth = next;
             smoothSrc = nextSrc;
         }
         Centerline base = resample(smooth, smoothSrc, r);
-        Centerline line = meander(r, base);
-        return line;
+        return roundCorners(r, meander(r, base));
     }
+
+    /**
+     * Rounds hard corners of wide rivers. Routes step in eight directions, and a corner a few blocks across that suits
+     * a brook looks like a canal's on a river wider than itself.
+     */
+    private Centerline roundCorners(Reach r, Centerline c) {
+        double[] turn = new double[c.size];
+        boolean any = false;
+        for (int k = 0; k < c.size; k++) {
+            int half = cornerHalf(c, k);
+            if (half < 3) continue;
+            double dot = c.tx[k - half] * c.tx[k + half] + c.tz[k - half] * c.tz[k + half];
+            turn[k] = smoothstep(35, 65, Math.toDegrees(Math.acos(clamp(dot, -1, 1)))) * smoothstep(5, 8, c.width[k]);
+            any |= turn[k] > 0;
+        }
+        if (!any) return c;
+        turn = smoothed(turn, 4);
+        List<double[]> pts = new ArrayList<>(c.size);
+        IntList src = new IntList(c.size);
+        for (int k = 0; k < c.size; k++) {
+            int half = cornerHalf(c, k);
+            double mx = 0, mz = 0;
+            for (int j = k - half; j <= k + half; j++) { mx += c.x[j]; mz += c.z[j]; }
+            double dx = turn[k] * (mx / (2 * half + 1) - c.x[k]), dz = turn[k] * (mz / (2 * half + 1) - c.z[k]);
+            for (int tries = 0; ; tries++) {
+                int col = columnAt(c.x[k] + dx, c.z[k] + dz);
+                if (col >= 0 && allowed(col) && hy.flood.fill[col] <= floorAt(c.cell[k]) + cutTolerance(c, k)) break;
+                if (tries == 3) { dx = dz = 0; break; }
+                dx *= 0.5;
+                dz *= 0.5;
+            }
+            pts.add(new double[]{c.x[k] + dx, c.z[k] + dz});
+            src.add(c.cell[k]);
+        }
+        return resample(pts, src, r);
+    }
+
+    /** Samples either side of one that its corner is rounded over: about a width, none at the ends. */
+    private static int cornerHalf(Centerline c, int k) {
+        return Math.min((int) Math.round(4 + c.width[k]), Math.min(k, c.size - 1 - k));
+    }
+
+    /** Valley floor at a route cell: the filled surface, or the real ground where the route was cut below it. */
+    private int floorAt(int cell) { return Math.max(hy.flood.fill[cell], hy.height[cell]); }
 
     /** Spacing of band-fit samples along the routed line, and the lateral cost per block of sideways change. */
     private static final int FIT_STEP = 4;
@@ -271,7 +314,7 @@ public final class ChannelBuilder {
         for (int j = 0; j <= m; j++) {
             int k = at[j], lim = j == 0 || j == m ? 0 : (int) Math.ceil(Math.max(4, c.width[k] / 2 + 2));
             double nx = -c.tz[k], nz = c.tx[k];
-            int srcFill = hy.flood.fill[c.cell[k]];
+            int srcFill = floorAt(c.cell[k]);
             for (int o = -lim; o <= lim; o++) {
                 double x = c.x[k] + nx * o, z = c.z[k] + nz * o;
                 int col = columnAt(x, z);
@@ -489,7 +532,7 @@ public final class ChannelBuilder {
             int col = columnAt(x, z);
             // Back off toward the axis until the offset point is low enough to cut into and inside the region.
             for (int tries = 0; tries < 4 && (col < 0 || !allowed(col) && hy.footprint[col] < 0
-                || hy.flood.fill[col] > hy.flood.fill[c.cell[k]] + tol); tries++) {
+                || hy.flood.fill[col] > floorAt(c.cell[k]) + tol); tries++) {
                 off *= 0.5;
                 x = c.x[k] - c.tz[k] * off; z = c.z[k] + c.tx[k] * off;
                 col = columnAt(x, z);
@@ -515,7 +558,7 @@ public final class ChannelBuilder {
 
     /** Distance across the valley floor on one side (+1 the tangent's +90 side) before the ground rises too far. */
     private double availableSide(Centerline c, int k, int side) {
-        int fc = hy.flood.fill[c.cell[k]], tol = cutTolerance(c, k);
+        int fc = floorAt(c.cell[k]), tol = cutTolerance(c, k);
         double nx = -c.tz[k], nz = c.tx[k];
         int d = 1;
         for (; d <= 64; d++) {
