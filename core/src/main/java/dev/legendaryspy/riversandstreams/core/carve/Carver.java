@@ -325,12 +325,15 @@ public final class Carver {
 
     // ---------------------------------------------------------------- steps
 
-    /** Box around this chunk's water columns that border water at another level, or null. */
+    /** How far running water spreads over level ground, so how far a fall in the next chunk reaches into this one. */
+    private static final int RUN = 7;
+
+    /** Box around the water columns that border water at another level, in this chunk or in reach of it, or null. */
     private Box stepBox(int x0, int z0) {
         int bx0 = Integer.MAX_VALUE, bz0 = Integer.MAX_VALUE, bx1 = Integer.MIN_VALUE, bz1 = Integer.MIN_VALUE;
         int ylo = Integer.MAX_VALUE, yhi = Integer.MIN_VALUE;
-        for (int z = z0; z < z0 + 16; z++)
-            for (int x = x0; x < x0 + 16; x++) {
+        for (int z = z0 - RUN; z < z0 + 16 + RUN; z++)
+            for (int x = x0 - RUN; x < x0 + 16 + RUN; x++) {
                 long c = plans.column(x, z);
                 if (!Column.isWater(c)) continue;
                 int lv = Column.level(c);
