@@ -45,6 +45,8 @@ public final class ChannelBuilder {
     private Field field;
     /** What our water asks of the ground near a region border, on both sides of it; see {@link Seam}. */
     private long[] seam;
+    /** Channel columns in the margin of a region border, where a stream opens into natural water at that water's level. */
+    private boolean[] mouth;
     /** Side columns dropped from channel footprints by {@link #narrow}; only ever grows. */
     private final boolean[] narrowed;
 
@@ -610,9 +612,13 @@ public final class ChannelBuilder {
             }
         }
         joinNatural(plan);
+        mouth = new boolean[n];
+        IntList mouths = new IntList(16);
         Arrays.fill(dist, Float.MAX_VALUE);
         for (int i = 0; i < n; i++) {
-            if (plan.kind[i] != WaterPlan.NONE || !allowed(i) || narrowed[i]) continue;
+            if (plan.kind[i] != WaterPlan.NONE || narrowed[i]) continue;
+            boolean allowed = allowed(i);
+            if (!allowed && !opensMargin(i)) continue;
             int slot = channelAt(i);
             if (slot < 0) continue;
             Reach r = net.reaches.get(field.body[slot]);
@@ -625,7 +631,30 @@ public final class ChannelBuilder {
             plan.sample[i] = field.sample[slot];
             side[i] = field.side[slot];
             dist[i] = Math.abs(side[i]);
+            if (!allowed) { mouth[i] = true; mouths.add(i); }
         }
+        // Ground lower than the natural water stays land, and so does any that leaned on it.
+        for (boolean again = true; again; ) {
+            again = false;
+            for (int k = 0; k < mouths.size(); k++) {
+                int i = mouths.get(k);
+                if (!mouth[i] || !spills(plan, i, net.reaches.get(plan.feature[i]).endLevel)) continue;
+                mouth[i] = false;
+                plan.kind[i] = WaterPlan.NONE;
+                plan.feature[i] = plan.sample[i] = -1;
+                dist[i] = Float.MAX_VALUE;
+                again = true;
+            }
+        }
+    }
+
+    /**
+     * Whether a column we may not route through, close to a region border, lies between a stream's end and the natural
+     * water it runs into. Both regions know that water and its level, so opening the way to it needs no agreement.
+     */
+    private boolean opensMargin(int i) {
+        if (!hy.in.owned()[i] || hy.isExistingWater(i) || hy.footprint[i] >= 0 || foreign[i] != INF) return false;
+        return meet(i) && (field.body[2 * i] == Field.NATURAL || field.body[2 * i + 1] == Field.NATURAL);
     }
 
     /**
@@ -659,18 +688,18 @@ public final class ChannelBuilder {
             again = false;
             for (int k = 0; k < strips.size(); k++) {
                 int i = strips.get(k);
-                if (plan.kind[i] != WaterPlan.LAKE || !spills(plan, i)) continue;
+                if (plan.kind[i] != WaterPlan.LAKE || !spills(plan, i, plan.level[i])) continue;
                 plan.kind[i] = WaterPlan.NONE;
                 again = true;
             }
         }
     }
 
-    /** Whether dry ground beside the column is lower than its water. */
-    private boolean spills(WaterPlan plan, int i) {
+    /** Whether dry ground beside the column is lower than its water would be. */
+    private boolean spills(WaterPlan plan, int i, int level) {
         for (int d = 0; d < 4; d++) {
             int j = neighbourAt(i % width + Dirs.DX[d], i / width + Dirs.DZ[d]);
-            if (j >= 0 && !isWaterColumn(plan, j) && hy.height[j] < plan.level[i]) return true;
+            if (j >= 0 && !isWaterColumn(plan, j) && hy.height[j] < level) return true;
         }
         return false;
     }
@@ -725,7 +754,7 @@ public final class ChannelBuilder {
     private void ceilings(WaterPlan plan) {
         for (Reach r : net.reaches) Arrays.fill(r.line.ceiling, INF);
         for (int i = 0; i < n; i++) {
-            if (plan.kind[i] != WaterPlan.CHANNEL) continue;
+            if (plan.kind[i] != WaterPlan.CHANNEL || mouth[i]) continue;
             Centerline c = net.reaches.get(plan.feature[i]).line;
             int s = plan.sample[i], cx = i % width, cz = i / width;
             for (int d = 0; d < 4; d++) {
@@ -918,6 +947,7 @@ public final class ChannelBuilder {
             double half = Math.max(0.75, c.width[s] / 2.0);
             double u = dist[i] == Float.MAX_VALUE ? 0 : Math.copySign(clamp(1 + edge(i) / half, 0, 1), side[i]);
             int level = dist[i] == Float.MAX_VALUE ? c.level[s] : stepLevel(c, s, i, u);
+            if (mouth[i]) level = net.reaches.get(plan.feature[i]).endLevel;
             Section x = Section.at(u, c.bend[s]);
             int colDepth = Math.max(1, (int) Math.round(c.depth[s] * x.depthMul()));
             plan.level[i] = (short) level;
