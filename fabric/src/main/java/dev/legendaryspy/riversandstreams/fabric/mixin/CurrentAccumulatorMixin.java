@@ -10,11 +10,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import dev.legendaryspy.riversandstreams.fabric.Flows;
+
 /**
  * Hook 2: current strength. Vanilla averages the touched blocks' flow vectors for players but normalizes
  * them for every other entity, so a longer planned flow vector (faster water) would not push items, boats or mobs
- * harder, nor slower water less. This keeps the mean length of the moving water and applies it to their impulse;
- * vanilla's own vectors have unit length, so vanilla water is unchanged.
+ * harder, nor slower water less. This keeps the mean length of the moving water and applies it to their impulse,
+ * in rivers only ({@link Flows#carry}).
  */
 @Mixin(targets = "net.minecraft.world.entity.EntityFluidInteraction$CurrentAccumulator")
 abstract class CurrentAccumulatorMixin {
@@ -35,7 +37,6 @@ abstract class CurrentAccumulatorMixin {
     @Inject(method = "getImpulse", at = @At("RETURN"), cancellable = true)
     private void rivers$strength(Entity entity, double scale, CallbackInfoReturnable<Vec3> cir) {
         if (entity instanceof Player || rivers$moving == 0) return;
-        double mean = rivers$lengthSum / rivers$moving;
-        if (Math.abs(mean - 1) > 1e-3) cir.setReturnValue(cir.getReturnValue().scale(mean));
+        cir.setReturnValue(Flows.carry(entity, cir.getReturnValue(), rivers$lengthSum / rivers$moving));
     }
 }

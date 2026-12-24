@@ -12,6 +12,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
@@ -66,8 +68,43 @@ public final class Flows {
         for (Direction d : Direction.Plane.HORIZONTAL) if (e == null) e = entryAt(getter, pos.relative(d));
         if (e == null) return null;
         if (e.speed() == 0) return Vec3.ZERO;
-        double a = e.radians(), push = e.speed() < BRISK ? 0.9 * e.speed() / BRISK : 1 + (MAX_PUSH - 1) * e.speed() / 255.0;
+        double a = e.radians(), push = push(e);
         return new Vec3(Math.cos(a) * push, 0, Math.sin(a) * push);
+    }
+
+    /** Blocks per tick of the water itself where it pushes like vanilla's: the pace a drifting boat settles at. */
+    private static final double PACE = 0.14;
+
+    /**
+     * A river's impulse on anything but a player, from vanilla's: {@code strength} times as strong. Drifting things
+     * never go faster than the water itself: vanilla's push has no end, which its eight block streams hide, so items,
+     * which water hardly slows, would gain speed all the way down a river. Water outside rivers stays vanilla's.
+     */
+    public static Vec3 carry(Entity entity, Vec3 vanilla, double strength) {
+        FlowLayer.Entry e = riverAt(entity.level(), entity.blockPosition());
+        if (e == null) return vanilla;
+        Vec3 impulse = vanilla.scale(strength);
+        // Mobs swim and rowed boats are rowed.
+        if (entity instanceof LivingEntity || entity.getControllingPassenger() != null) return impulse;
+        Vec3 v = entity.getDeltaMovement(), next = v.add(impulse);
+        double speed = next.horizontalDistance(), most = Math.max(PACE * push(e), v.horizontalDistance());
+        if (speed <= most) return impulse;
+        // Turned without gaining speed, so bends and joins don't add one current to another.
+        double keep = most / speed;
+        return new Vec3(next.x * keep - v.x, impulse.y, next.z * keep - v.z);
+    }
+
+    /** The river at a block, right below it, where floating things bob, or beside it. */
+    private static FlowLayer.@Nullable Entry riverAt(Level level, BlockPos pos) {
+        FlowLayer.Entry e = entryAt(level, pos);
+        if (e == null) e = entryAt(level, pos.below());
+        for (Direction d : Direction.Plane.HORIZONTAL) if (e == null) e = entryAt(level, pos.relative(d));
+        return e;
+    }
+
+    /** Push relative to vanilla's. */
+    private static double push(FlowLayer.Entry e) {
+        return e.speed() < BRISK ? 0.9 * e.speed() / BRISK : 1 + (MAX_PUSH - 1) * e.speed() / 255.0;
     }
 
     /** Whether a block is running water above a planned surface, which vanilla would turn into a source between two others. */
