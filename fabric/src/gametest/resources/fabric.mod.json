@@ -3,6 +3,6 @@
   "id": "riversandstreams-gametest",
   "version": "0.1.0",
   "environment": "client",
-  "entrypoints": { "fabric-client-gametest": ["dev.legendaryspy.riversandstreams.fabric.test.RiverShots", "dev.legendaryspy.riversandstreams.fabric.test.RiverMenu", "dev.legendaryspy.riversandstreams.fabric.test.DedicatedServer"] },
+  "entrypoints": { "fabric-client-gametest": ["dev.legendaryspy.riversandstreams.fabric.test.RiverShots", "dev.legendaryspy.riversandstreams.fabric.test.RiverMenu", "dev.legendaryspy.riversandstreams.fabric.test.DedicatedServer", "dev.legendaryspy.riversandstreams.fabric.test.RiverIce"] },
   "depends": { "riversandstreams": "*" }
 }

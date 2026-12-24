@@ -45,7 +45,7 @@ tasks.matching { it.name == "runClient" }.configureEach {
 
 tasks.matching { it.name == "runClientGameTest" }.configureEach {
     (this as JavaExec).apply {
-        listOf("rivers.shots", "rivers.dedicated", "rivers.menu", "rivers.seed", "rivers.out").forEach { key ->
+        listOf("rivers.shots", "rivers.dedicated", "rivers.ice", "rivers.menu", "rivers.seed", "rivers.out").forEach { key ->
             providers.gradleProperty(key).orNull?.let { systemProperty(key, it) }
         }
         providers.gradleProperty("rivers.mods").orNull?.let { systemProperty("fabric.addMods", it) }

@@ -65,7 +65,7 @@ public final class Flows {
     public static @Nullable Vec3 flowAt(BlockGetter getter, BlockPos pos) {
         FlowLayer.Entry e = entryAt(getter, pos);
         // Water that has joined the river, where a player opened its bank, runs with it.
-        for (Direction d : Direction.Plane.HORIZONTAL) if (e == null) e = entryAt(getter, pos.relative(d));
+        if (e == null) e = beside(getter, pos);
         if (e == null) return null;
         if (e.speed() == 0) return Vec3.ZERO;
         double a = e.radians(), push = push(e);
@@ -94,12 +94,22 @@ public final class Flows {
         return new Vec3(next.x * keep - v.x, impulse.y, next.z * keep - v.z);
     }
 
-    /** The river at a block, right below it, where floating things bob, or beside it. */
+    /** The river at a block, below it, where floating things bob and spilled water runs over it, or beside it. */
     private static FlowLayer.@Nullable Entry riverAt(Level level, BlockPos pos) {
         FlowLayer.Entry e = entryAt(level, pos);
-        if (e == null) e = entryAt(level, pos.below());
-        for (Direction d : Direction.Plane.HORIZONTAL) if (e == null) e = entryAt(level, pos.relative(d));
-        return e;
+        for (int k = 1; e == null && k <= 3; k++) {
+            e = entryAt(level, pos.below(k));
+            if (level.getFluidState(pos.below(k)).isEmpty()) break;
+        }
+        return e != null ? e : beside(level, pos);
+    }
+
+    private static FlowLayer.@Nullable Entry beside(BlockGetter getter, BlockPos pos) {
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            FlowLayer.Entry e = entryAt(getter, pos.relative(d));
+            if (e != null) return e;
+        }
+        return null;
     }
 
     /** Push relative to vanilla's. */

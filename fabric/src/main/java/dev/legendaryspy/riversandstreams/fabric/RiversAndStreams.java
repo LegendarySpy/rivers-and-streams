@@ -23,6 +23,7 @@ public final class RiversAndStreams implements ModInitializer {
     @Override
     public void onInitialize() {
         Flows.register();
+        Freezing.register();
         RiverParticles.register();
         // Data packs lay ground over our water in the steps between; the last step before vegetation puts it back.
         Registry.register(BuiltInRegistries.FEATURE_TYPE, id("restore"), RestoreFeature.CODEC);

@@ -7,7 +7,7 @@ Minecraft rivers never really go anywhere, so this mod adds ones that do. Stream
 - Rivers cut into the land and follow its shape, and the banks use whatever blocks the biome has.
 - The water has a current. It pushes you, mobs, boats and items downstream, and that includes the normal Minecraft rivers.
 - Waterfalls have mist and sound, and salmon live in the rivers.
-- Streams don't freeze. Slow water gets a bit of thin ice along the edges, and lakes freeze like normal.
+- Streams don't freeze, even with other mods that freeze water. Slow water gets a bit of thin ice along the edges, and lakes freeze like normal.
 - It uses Minecraft's own water textures, so resource packs work.
 
 ![A mountain lake with cherry trees around it](docs/lake.jpg)
